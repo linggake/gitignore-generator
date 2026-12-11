@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gitignore Generator</title>
+<style>
+  :root { color-scheme: light dark; --accent:#2563eb; --border:#8886; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin:0; padding:24px 16px 48px; line-height:1.5; }
+  main { max-width: 880px; margin: 0 auto; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; }
+  .sub { opacity:.75; margin:0 0 20px; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:16px; }
+  .chip { border:1px solid var(--border); background:transparent; color:inherit; border-radius:999px;
+          padding:6px 14px; cursor:pointer; font-size:.95rem; }
+  .chip[aria-pressed="true"] { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .bar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:12px 0; }
+  .bar button { padding:8px 16px; border-radius:8px; border:1px solid var(--border);
+                background:transparent; color:inherit; cursor:pointer; font-size:.95rem; }
+  .bar button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .bar button:disabled { opacity:.45; cursor:default; }
+  #stats { margin-left:auto; opacity:.75; font-size:.9rem; }
+  pre { border:1px solid var(--border); border-radius:10px; padding:16px; overflow:auto;
+        font: .9rem/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; min-height:220px; white-space:pre; }
+  .empty { opacity:.6; }
+</style>
+</head>
+<body>
+<main>
+  <h1>.gitignore Generator</h1>
+  <p class="sub">Pick the stacks and tools your project uses; get a ready-to-commit
+     <code>.gitignore</code> with duplicate rules removed. Runs fully offline.</p>
+
+  <div class="chips" id="chips" role="group" aria-label="Templates"></div>
+
+  <div class="bar">
+    <button id="copy" class="primary" disabled>Copy</button>
+    <button id="download" disabled>Download .gitignore</button>
+    <button id="clear">Clear</button>
+    <span id="stats"></span>
+  </div>
+
+  <pre id="out" aria-live="polite"><span class="empty">Select at least one template above.</span></pre>
+</main>
+
+<script>
+"use strict";
+
+// Original, hand-written rule sets (kept intentionally small and opinionated).
+const TEMPLATES = {
+  "Node": ["node_modules/", "npm-debug.log*", "yarn-error.log*", ".npm", "dist/", "coverage/", ".env", ".env.*", "!.env.example"],
+  "Python": ["__pycache__/", "*.py[cod]", ".venv/", "venv/", "*.egg-info/", ".pytest_cache/", ".mypy_cache/", "htmlcov/", ".env"],
+  "Go": ["*.exe", "*.test", "*.out", "vendor/", "bin/", "coverage.out"],
+  "Rust": ["target/", "Cargo.lock", "**/*.rs.bk"],
+  "Java": ["*.class", "target/", "build/", ".gradle/", "*.jar", "*.war"],
+  "macOS": [".DS_Store", "._*", ".Spotlight-V100", ".Trashes"],
+  "Windows": ["Thumbs.db", "ehthumbs.db", "Desktop.ini", "$RECYCLE.BIN/"],
+  "Linux": ["*~", ".fuse_hidden*", ".Trash-*", ".nfs*"],
+  "VS Code": [".vscode/*", "!.vscode/extensions.json", "*.code-workspace"],
+  "JetBrains": [".idea/", "*.iml", "*.ipr", "*.iws"],
+  "Docker": [".docker/", "docker-compose.override.yml"],
+  "Terraform": [".terraform/", "*.tfstate", "*.tfstate.*", "*.tfvars", "crash.log"],
+  "Logs & temp": ["*.log", "tmp/", "temp/", "*.tmp", "*.swp", "*.swo"],
+  "Secrets": [".env", ".env.*", "!.env.example", "*.pem", "*.key", "credentials.json"]
+};
+
+const selected = new Set();
+const chipsEl = document.getElementById("chips");
+const outEl = document.getElementById("out");
+const statsEl = document.getElementById("stats");
+const copyBtn = document.getElementById("copy");
+const downloadBtn = document.getElementById("download");
+
+for (const name of Object.keys(TEMPLATES)) {
+  const b = document.createElement("button");
+  b.className = "chip";
+  b.textContent = name;
+  b.setAttribute("aria-pressed", "false");
+  b.addEventListener("click", () => {
+    if (selected.has(name)) selected.delete(name); else selected.add(name);
+    b.setAttribute("aria-pressed", String(selected.has(name)));
+    render();
+  });
+  chipsEl.appendChild(b);
+}
+
+// Merge the chosen templates, dropping rules that already appeared earlier
+// (comments and blank lines are structural, so they are always kept).
+function build() {
+  const seen = new Set();
+  const lines = [];
+  let rules = 0, dropped = 0;
+  for (const name of Object.keys(TEMPLATES)) {
+    if (!selected.has(name)) continue;
+    if (lines.length) lines.push("");
+    lines.push("# " + name);
+    for (const rule of TEMPLATES[name]) {
+      if (seen.has(rule)) { dropped++; continue; }
+      seen.add(rule);
+      lines.push(rule);
+      rules++;
+    }
+  }
+  return { text: lines.join("\n") + (lines.length ? "\n" : ""), rules, dropped };
+}
+
+function render() {
+  const { text, rules, dropped } = build();
+  const has = selected.size > 0;
+  outEl.textContent = has ? text : "";
+  if (!has) outEl.innerHTML = '<span class="empty">Select at least one template above.</span>';
+  copyBtn.disabled = downloadBtn.disabled = !has;
+  statsEl.textContent = has
+    ? rules + " rules" + (dropped ? " · " + dropped + " duplicate" + (dropped > 1 ? "s" : "") + " removed" : "")
+    : "";
+}
+
+copyBtn.addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(build().text);
+    copyBtn.textContent = "Copied!";
+  } catch {
+    // Clipboard API needs a secure context; fall back to selecting the text.
+    const range = document.createRange();
+    range.selectNodeContents(outEl);
+    const sel = getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    copyBtn.textContent = "Selected — press Ctrl+C";
+  }
+  setTimeout(() => { copyBtn.textContent = "Copy"; }, 1600);
+});
+
+downloadBtn.addEventListener("click", () => {
+  const blob = new Blob([build().text], { type: "text/plain" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = ".gitignore";
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+
+document.getElementById("clear").addEventListener("click", () => {
+  selected.clear();
+  for (const chip of chipsEl.children) chip.setAttribute("aria-pressed", "false");
+  render();
+});
+
+render();
+</script>
+</body>
+</html>
